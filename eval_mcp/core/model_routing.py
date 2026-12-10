@@ -59,8 +59,8 @@ def supports_thinking_control(model_id: str) -> bool:
 
     - Claude on Bedrock (native anthropic provider — adaptive thinking/effort)
     - gpt-oss and Nova on Converse (Inspect's provider maps reasoning_effort)
-    - GPT-5.x on Converse (via the eval_mcp.inspect_patches branch that emits
-      the Responses-API ``{"reasoning": {"effort": ...}}`` shape)
+    - GPT-5.x on Converse (Inspect >= 0.3.296 emits the Responses-API
+      ``{"reasoning": {"effort": ...}}`` shape)
     - Mantle ``openai/bedrock/*`` (Responses API carries reasoning effort)
     - First-party external providers (openai/, anthropic/, google/ — their
       native SDK providers handle reasoning config)

@@ -136,6 +136,13 @@ reasoning models (gpt-oss, GPT-5.x) that produces **empty** completions — the
 whole budget goes to the reasoning channel — which score 0 while the run reports
 success. Verified against Inspect `main` (2026-07-30): still 2048, still a family
 table, still no truncation warning (PR #3933 proposed one, closed unmerged).
+Since inspect-ai 0.3.296 the table is per family (GPT: none, gpt-oss: 64000,
+Nova: 10000/32000, unknown: none) but still not per model, so the probe below
+stays. Inspect's private provider internals change shape between releases (the
+0.3.295–0.3.297 releases broke four of our patches at once — issue #202), so
+bump `inspect-ai` with `uv lock --upgrade-package inspect-ai` and rerun
+`tests/test_inspect_upstream_behavior.py`, and match the provider SDK floors
+(`openai`, `anthropic`, `google-genai`) to Inspect's `MIN_VERSION`s.
 
 The fix is `eval_mcp/inspect_patches.py`: it makes the Bedrock provider's
 `max_tokens()` return `None`, so Inspect sends nothing and Bedrock applies the

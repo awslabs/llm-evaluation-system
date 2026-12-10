@@ -36,7 +36,7 @@ dependencies = [
     # dev both install from uv.lock, so they stay byte-identical regardless of
     # what a fresh PyPI resolve picks for wheel users. Bump via
     # `uv lock --upgrade-package inspect-ai`.
-    "inspect-ai>=0.3.241",
+    "inspect-ai>=0.3.297",
     # Premade benchmark suite (MMLU, GPQA, GSM8K, HumanEval, …) from UK AISI,
     # MIT-licensed. Core — benchmark-running is a first-class feature, and the
     # package also serves as the reference library for authoring new evals
@@ -51,10 +51,10 @@ dependencies = [
     # natively; we just need the OpenAI SDK plus the token generator, which
     # mints short-lived Bedrock bearer tokens from the ambient AWS credential
     # chain (IAM role / SSO / profile) so no static API key is required.
-    # Floor is >=2.40.0: inspect-ai enforces that minimum at runtime for its
-    # OpenAI provider (MIN_VERSION = "2.40.0") but only declares it in a dev
+    # Floor is >=3.4.0: inspect-ai enforces that minimum at runtime for its
+    # OpenAI provider (MIN_VERSION = "3.4.0" as of 0.3.297) but only declares it in a dev
     # extra, so a lower floor here lets the resolver pick an incompatible wheel.
-    "openai>=2.40.0",
+    "openai>=3.4.0",
     # Claude models on Bedrock — routed through Inspect's native anthropic
     # provider (`anthropic/bedrock/<model>`, the bedrock-runtime Messages API)
     # so thinking gates and effort-aware max_tokens come from the upstream SDK
@@ -65,8 +65,9 @@ dependencies = [
     # own extra, same trap as openai above). A fresh resolve picked 0.100.0
     # and every Claude judge call failed with "requires at least 0.109.1"
     # while the run reported success with score 0.0 (verified live on
-    # 0.17.0). Bump this floor whenever inspect-ai bumps theirs.
-    "anthropic>=0.109.1",
+    # 0.17.0). Bump this floor whenever inspect-ai bumps theirs (2.0.0 as of
+    # inspect-ai 0.3.297; older SDKs fail at import, not just at generate()).
+    "anthropic>=2.0.0",
     "aws-bedrock-token-generator>=1.1.0",
     "click>=8.1.7",
     "rich>=13.7.0",
@@ -101,15 +102,15 @@ dependencies = [
 # Non-Bedrock model provider SDKs. Inspect AI imports each one lazily, so
 # only install the extra if you plan to evaluate models from those providers.
 providers = [
-    "openai>=2.26.0",
+    "openai>=3.4.0",
     # Floor matches inspect-ai's runtime MIN_VERSION for its anthropic
     # provider (enforced at generate() time but declared only in inspect's
     # own extra, same trap as openai above). A fresh resolve picked 0.100.0
     # and every Claude judge call failed with "requires at least 0.109.1"
     # while the run reported success with score 0.0 (verified live on
     # 0.17.0). Bump this floor whenever inspect-ai bumps theirs.
-    "anthropic>=0.109.1",
-    "google-genai>=1.69.0",
+    "anthropic>=2.0.0",
+    "google-genai>=3.3.0",
     "azure-identity",
     "azure-ai-inference",
     "groq>=0.28.0",

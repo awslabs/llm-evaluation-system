@@ -28,9 +28,17 @@ this module so the patch lands inside the subprocess that actually calls the
 model. ``run_eval``/``optimize_prompt``/``benchmarks`` also import it for the
 CLI-level paths.
 
-This is a workaround for an upstream gap. When Inspect's Bedrock provider stops
-substituting a constant (or Bedrock starts clamping instead of rejecting),
+This is a workaround for an upstream gap. Since inspect-ai 0.3.296 the constant
+is a per-family table (GPT: no limit, gpt-oss: 64000, Nova: 10000/32000, unknown
+families: none, so Bedrock's own default applies), but it still does not find
+each model's real ceiling, so this probe stays. When Inspect sizes Converse
+``max_tokens`` per model (or Bedrock starts clamping instead of rejecting),
 delete this module and its imports.
+
+The other patches that used to live here (GPT-5.x reasoning effort and redacted
+reasoning on Converse, the 60s Bedrock read timeout, the 64k Claude ceiling at
+xhigh/max effort) were removed once inspect-ai 0.3.296/0.3.297 fixed each of
+them upstream; tests/test_inspect_upstream_behavior.py pins that behavior.
 
 NOTE — this does NOT make every model run to its true maximum. Bedrock's omitted
 default is itself sometimes below the model's real ceiling (gpt-oss-20b defaults
@@ -56,72 +64,7 @@ def apply_inspect_patches() -> None:
     if _applied:
         return
     _patch_bedrock_default_max_tokens()
-    _patch_bedrock_gpt5_reasoning_effort()
-    _patch_bedrock_redacted_reasoning()
-    _patch_bedrock_read_timeout()
-    _patch_anthropic_max_effort_ceiling()
     _applied = True
-
-
-def _patch_bedrock_read_timeout() -> None:
-    """Raise the Bedrock provider's 60s HTTP read timeout for reasoning runs.
-
-    Converse calls are non-streaming: zero bytes flow while a model thinks,
-    and max-effort GPT-5.x on hard problems reasons for minutes — verified
-    live, 5/10 AIME samples died on ReadTimeoutError at the default 60s.
-    Bump the default to 30 minutes; an explicit ``read_timeout`` model arg
-    still wins. Remove if upstream moves Converse to streaming.
-    """
-    try:
-        from inspect_ai.model._providers.bedrock import BedrockAPI
-    except Exception as exc:  # pragma: no cover - import shape changed upstream
-        logger.warning("Could not patch Bedrock read timeout (%s).", exc)
-        return
-
-    original_init = BedrockAPI.__init__
-
-    def _init_with_generous_timeout(self, *init_args, **model_args):
-        explicit = "read_timeout" in model_args
-        original_init(self, *init_args, **model_args)
-        if not explicit:
-            self.read_timeout = 1800
-
-    BedrockAPI.__init__ = _init_with_generous_timeout
-
-
-def _patch_anthropic_max_effort_ceiling() -> None:
-    """Request the model's true output ceiling at max/xhigh effort.
-
-    Inspect's native anthropic provider sizes max_tokens as 32k base + 32k
-    for max/xhigh effort = 64k — half of what Claude 4.6+/5 actually allow
-    (128k), even though the same function clamps against the correct family
-    caps a few lines later. On hard problems, max-effort thinking exhausts
-    64k mid-reasoning and the sample silently scores 0 (verified live: 4/10
-    AIME hard-tail samples). Bump the request to the 128k family ceiling for
-    the models that have it, using the provider's own version predicates —
-    no model-name table. Inspect auto-streams at >=8192 tokens, so large
-    ceilings are safe. Remove when upstream requests its own cap.
-    """
-    try:
-        from inspect_ai.model._providers.anthropic import AnthropicAPI
-    except Exception as exc:  # pragma: no cover - import shape changed upstream
-        logger.warning("Could not patch Anthropic max-effort ceiling (%s).", exc)
-        return
-
-    original = AnthropicAPI.max_tokens_for_config
-
-    def _max_tokens_at_model_ceiling(self, config):
-        result = original(self, config)
-        if result is None:
-            return result
-        effort = self.effort_from_reasoning_effort(config)
-        if effort in ("xhigh", "max") and (
-            self.is_claude_frontier() or self.is_claude_3_7()
-        ):
-            return max(result, 128_000)
-        return result
-
-    AnthropicAPI.max_tokens_for_config = _max_tokens_at_model_ceiling
 
 
 # When a request asks for more output tokens than the model allows, Bedrock's
@@ -256,7 +199,7 @@ async def _generate_within_limits(original_generate, api, input, tools, tool_cho
 def _patch_bedrock_default_max_tokens() -> None:
     """Always run at the model's true output ceiling, discovered from Bedrock.
 
-    Inspect's default (constant 2048) and Bedrock's omitted-maxTokens default
+    Inspect's default (a per-family constant, none for unknown families) and Bedrock's omitted-maxTokens default
     (4096 on claude-sonnet-5, measured live — despite AWS docs claiming "the
     maximum allowed value") both silently truncate long completions and
     thinking mid-stream. Users should never hand-tune max_tokens in an eval.
@@ -298,107 +241,6 @@ def _patch_bedrock_default_max_tokens() -> None:
         )
 
     BedrockAPI.generate = _generate_discovering_limit
-
-
-def _patch_bedrock_gpt5_reasoning_effort() -> None:
-    """Make ``reasoning_effort`` reach GPT-5.x models on the Converse path.
-
-    Inspect's ``reasoning_config()`` only builds reasoning fields for Claude,
-    gpt-oss, and Nova — for GPT-5.x (e.g. ``global.openai.gpt-5.6-sol``) the
-    setting is silently dropped. The models themselves accept the
-    Responses-API shape through Converse's ``additionalModelRequestFields``:
-    ``{"reasoning": {"effort": ...}}``. Verified live 2026-08-19 — an invalid
-    value is rejected by the model with "Supported values are: 'none', 'low',
-    'medium', 'high', 'xhigh', and 'max'". Remove when upstream adds the
-    branch.
-    """
-    try:
-        from inspect_ai.model._providers.bedrock import BedrockAPI
-    except Exception as exc:  # pragma: no cover - import shape changed upstream
-        logger.warning(
-            "Could not patch Inspect Bedrock GPT-5 reasoning effort (%s); "
-            "reasoning_effort will be silently ignored on GPT-5.x Converse "
-            "models.",
-            exc,
-        )
-        return
-
-    original = BedrockAPI.reasoning_config
-
-    def _reasoning_config_with_gpt5(self, config):
-        fields = original(self, config)
-        if (
-            not fields
-            and config.reasoning_effort is not None
-            and "gpt-5" in self.model_family().lower()
-        ):
-            fields = {"reasoning": {"effort": config.reasoning_effort}}
-        return fields
-
-    BedrockAPI.reasoning_config = _reasoning_config_with_gpt5
-
-
-def _patch_bedrock_redacted_reasoning() -> None:
-    """Tolerate redacted (encrypted) reasoning blocks on the Converse path.
-
-    GPT-5.x at xhigh/max effort returns ``reasoningContent.redactedContent``
-    instead of ``reasoningText``; upstream's ``ConverseReasoningContent``
-    schema requires ``reasoningText``, so every such response crashes with a
-    pydantic ValidationError (verified live on gpt-5.6-sol, 2026-08-19).
-
-    Fix: make ``reasoningText`` optional so the response parses, then DROP
-    redacted-only blocks before conversion — the content is encrypted and
-    unreadable by design, so there is nothing to carry forward.
-
-    Do not substitute an empty ``reasoningText`` instead of dropping. That
-    keeps a contentless reasoning block in the message history, and on the
-    next turn Inspect serializes it back as ``reasoningText.text = ""``,
-    which Converse rejects with a bare ``InternalServerException`` — a
-    multi-turn run then dies at the first turn that replays it (verified
-    live on gpt-5.6-luna via aiwf, 2026-08-20: 3/3 runs died at turn 3,
-    and ``fail_on_error=False`` reported them as ``status: success`` with
-    ``results: null``). Replaying the real ``redactedContent`` bytes
-    verbatim does work, so preserving them is the richer fix if a caller
-    ever needs reasoning carried across turns.
-
-    Remove when upstream models redacted reasoning.
-    """
-    try:
-        from typing import Optional
-
-        from pydantic.fields import FieldInfo
-
-        from inspect_ai.model._providers import bedrock as _bedrock
-    except Exception as exc:  # pragma: no cover - import shape changed upstream
-        logger.warning(
-            "Could not patch Inspect Bedrock redacted reasoning (%s); GPT-5.x "
-            "responses at xhigh/max effort will fail to parse.",
-            exc,
-        )
-        return
-
-    rc = _bedrock.ConverseReasoningContent
-    rc.__pydantic_fields__["reasoningText"] = FieldInfo(
-        annotation=Optional[_bedrock.ConverseReasoningText], default=None
-    )
-    # No redactedContent field needed: pydantic's default extra="ignore" lets
-    # the payload parse once reasoningText is optional, and we drop the block.
-    rc.model_rebuild(force=True)
-    # Parents cache the child's core schema — rebuild the chain.
-    for name in ("ConverseMessageContent", "ConverseMessage", "ConverseOutput", "ConverseResponse"):
-        cls = getattr(_bedrock, name, None)
-        if cls is not None:
-            cls.model_rebuild(force=True)
-
-    original = _bedrock.model_output_from_response
-
-    def _model_output_dropping_redacted(model, response, tools):
-        content = response.output.message.content
-        content[:] = [c for c in content if c.reasoningContent is None
-                      or c.reasoningContent.reasoningText is not None]
-        return original(model, response, tools)
-
-    _bedrock.model_output_from_response = _model_output_dropping_redacted
 
 
 # Apply on import so a generated task file gets the patch simply by importing

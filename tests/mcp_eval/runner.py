@@ -130,7 +130,7 @@ def _mcp_tools_to_bedrock(mcp_tools: list[Any]) -> list[dict]:
                 "toolSpec": {
                     "name": t.name,
                     "description": t.description or "",
-                    "inputSchema": {"json": t.inputSchema},
+                    "inputSchema": {"json": t.input_schema},
                 }
             }
         )

@@ -6,6 +6,7 @@ scorer. Stages are ordered and executed sequentially during evaluation.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, asdict
 from typing import Any
 
@@ -37,6 +38,22 @@ class PipelineStage:
     check: str | None = None
     expected_field: str | None = None
     context_filter: str = "all"
+
+    def __post_init__(self) -> None:
+        # `name` becomes part of a function name and `order` an int literal in
+        # generated task code (create_pipeline_eval_config), and stages come
+        # from model output. Force both into a shape that is safe as code.
+        self.name = _safe_identifier(self.name)
+        self.order = int(self.order)
+
+
+def _safe_identifier(value: Any) -> str:
+    """Map any value to an ASCII identifier fragment ("tool-selection" ->
+    "tool_selection"). Characters outside [A-Za-z0-9_] become "_"."""
+    name = re.sub(r"[^A-Za-z0-9_]", "_", str(value or ""))
+    if not name or name[0].isdigit():
+        name = f"s_{name}"
+    return name
 
 
 @dataclass

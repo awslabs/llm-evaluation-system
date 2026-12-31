@@ -137,6 +137,11 @@ zip -r "$TMPZIP" . \
   -x "*.tfstate*" \
   -x "*/.tools/*" \
   -x "*/__pycache__/*" \
+  -x ".venv/*" \
+  -x "node_modules/*" \
+  -x ".next/*" \
+  -x ".tools/*" \
+  -x "__pycache__/*" \
   -x "*.pyc" \
   -x "*.tfvars" \
   > /dev/null

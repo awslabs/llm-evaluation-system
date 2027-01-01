@@ -8,6 +8,7 @@ Each stage evaluates a different aspect of agent behavior:
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -15,6 +16,16 @@ from mcp.types import TextContent
 
 from eval_mcp.core.pipeline_stages import PipelineConfig, PipelineStage
 from eval_mcp.core.user_storage import get_user_dir
+
+
+# Generated task files are Python source that runs in the eval subprocess, and
+# stage fields come from model output (designed from the user's agent code), so
+# every value is inserted as a Python literal via repr(), never as raw text.
+# Stage names are identifiers (see PipelineStage.__post_init__) and `order` is
+# an int, so both are safe as code.
+_lit = repr
+
+_CONFIG_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _generate_deterministic_scorer(stage: PipelineStage) -> str:
@@ -41,15 +52,15 @@ def stage_{stage.name}():
         # Exclude judge tool calls (submit_scores)
         tool_names_called.discard("submit_scores")
 
-        expected = set(state.metadata.get("{stage.expected_field}", []))
+        expected = set(state.metadata.get({_lit(stage.expected_field or "")}, []))
         if not expected:
-            return Score(value="C", explanation="No expected tools specified", metadata={{"stage": "{stage.name}", "stage_order": {stage.order}}})
+            return Score(value="C", explanation="No expected tools specified", metadata={{"stage": {_lit(stage.name)}, "stage_order": {stage.order}}})
 
         matched = expected.issubset(tool_names_called)
         return Score(
             value="C" if matched else "I",
             explanation=f"Called: {{sorted(tool_names_called)}}. Expected: {{sorted(expected)}}",
-            metadata={{"stage": "{stage.name}", "stage_order": {stage.order}, "tools_called": sorted(tool_names_called), "tools_expected": sorted(expected)}},
+            metadata={{"stage": {_lit(stage.name)}, "stage_order": {stage.order}, "tools_called": sorted(tool_names_called), "tools_expected": sorted(expected)}},
         )
     return score
 '''
@@ -65,16 +76,16 @@ def stage_{stage.name}():
         return Score(
             value="C" if found else "I",
             explanation=f"Expected '{{expected[:50]}}' in output: {{'found' if found else 'not found'}}",
-            metadata={{"stage": "{stage.name}", "stage_order": {stage.order}}},
+            metadata={{"stage": {_lit(stage.name)}, "stage_order": {stage.order}}},
         )
     return score
 '''
     return f'''
 @scorer(metrics=[accuracy(), stderr()])
 def stage_{stage.name}():
-    """Deterministic: {stage.check}."""
+    {_lit(f"Deterministic: {stage.check}.")}
     async def score(state, target):
-        return Score(value="C", explanation="Check not implemented: {stage.check}", metadata={{"stage": "{stage.name}", "stage_order": {stage.order}}})
+        return Score(value="C", explanation={_lit(f"Check not implemented: {stage.check}")}, metadata={{"stage": {_lit(stage.name)}, "stage_order": {stage.order}}})
     return score
 '''
 
@@ -82,8 +93,8 @@ def stage_{stage.name}():
 def _generate_llm_judge_scorer(stage: PipelineStage, judge_models: Dict[str, str]) -> str:
     """Generate code for an LLM judge scorer function."""
     criteria = stage.criteria or []
-    criteria_json = json.dumps(criteria)
-    judges_json = json.dumps(judge_models)
+    criteria_json = _lit(criteria)
+    judges_json = _lit(dict(judge_models or {}))
 
     context_extractor = ""
     if stage.context_filter == "final_output":
@@ -155,7 +166,8 @@ def _generate_llm_judge_scorer(stage: PipelineStage, judge_models: Dict[str, str
     return f'''
 @scorer(metrics=[accuracy(), stderr()])
 def stage_{stage.name}():
-    """LLM judge: {stage.display_name}."""
+    {_lit(f"LLM judge: {stage.display_name}.")}
+    _stage_label = {_lit(str(stage.display_name))}
     _stage_criteria = {criteria_json}
     _stage_judges = {judges_json}
 
@@ -222,7 +234,7 @@ def stage_{stage.name}():
         n_total = len(criteria_names)
         passed = n_passed > n_total / 2 if n_total > 0 else True
 
-        lines = [f"Stage {stage.display_name}: {{'PASS' if passed else 'FAIL'}} ({{n_passed}}/{{n_total}})"]
+        lines = [f"Stage {{_stage_label}}: {{'PASS' if passed else 'FAIL'}} ({{n_passed}}/{{n_total}})"]
         for r in results:
             s = "PASS" if r["passed"] else "FAIL"
             lines.append(f"  {{r['name']}}: {{s}} ({{r['votes_for']}}/{{r['total']}})")
@@ -235,7 +247,7 @@ def stage_{stage.name}():
             value="C" if passed else "I",
             answer=(state.output.completion if state.output else "")[:200],
             explanation="\\n".join(lines),
-            metadata={{"stage": "{stage.name}", "stage_order": {stage.order}, "criteria_results": results}},
+            metadata={{"stage": {_lit(stage.name)}, "stage_order": {stage.order}, "criteria_results": results}},
         )
     return score
 '''
@@ -255,6 +267,8 @@ def generate_pipeline_task_code(
             "local" runs the agent in-process via importlib and captures
             Bedrock calls via OpenTelemetry (eval_mcp.bedrock_capture).
     """
+    if not _CONFIG_NAME_RE.match(config_name or ""):
+        raise ValueError(f"invalid config_name: {config_name!r}")
 
     scorer_functions = []
     scorer_names = []

@@ -115,6 +115,21 @@ def run():
     check("F3. compare/sample traversal denied", status == 403,
           f"status={status}")
 
+    # --- F4: a path that starts in the caller's OWN folder but whose opened
+    # target differs (fsspec `::` chaining, wrapper scheme) must be denied ---
+    own_log = "/data/users/local-user/logs/x.eval"
+    chained = f"simplecache://{own_log}::file://{VICTIM_FILE}"
+    for label, path in [
+        ("log-download", f"/api/log-download/{_enc(_enc(chained))}"),
+        ("logs", f"/api/logs/{_enc(_enc(chained))}"),
+        ("compare/sample", f"/api/compare/sample?log_file={_enc(chained)}&sample_id=1"),
+    ]:
+        status, body = _get(path)
+        check(f"F4. chained path denied ({label})", status == 403 and SECRET not in body,
+              f"status={status} secret_in_body={SECRET in body}")
+    status, _ = _get(f"/api/log-download/{_enc(f'memory://{own_log}')}")
+    check("F4. wrapper scheme denied (log-download)", status == 403, f"status={status}")
+
     # --- F2: default root listing must be SCOPED to own logs, not leak victim ---
     # /api/logs with no param defaults to the shared root; the mapping policy
     # must rewrite it to the caller's own dir so it can't enumerate victim-bob.

@@ -352,7 +352,7 @@ that scoring retrieval quality would require uploading their own retriever's chu
         # developer tool and MUST NOT be reachable by the hosted multi-tenant
         # agent, where the driver is untrusted chat input (would be RCE in the
         # sidecar + cross-tenant data access).
-        HIDDEN_TOOLS = ["generate_dataset", "generate_test_cases", "compare_providers", "run_assertion", "explore_eval_data"]
+        HIDDEN_TOOLS = ["generate_dataset", "generate_test_cases", "compare_providers", "run_assertion", "explore_eval_data", "analyze_agent_path", "install_otel"]
         mcp_tools = [tool for tool in mcp_tools if tool["name"] not in HIDDEN_TOOLS]
 
         # Enrich tools with descriptions
@@ -403,7 +403,7 @@ that scoring retrieval quality would require uploading their own retriever's chu
         # developer tool and MUST NOT be reachable by the hosted multi-tenant
         # agent, where the driver is untrusted chat input (would be RCE in the
         # sidecar + cross-tenant data access).
-        HIDDEN_TOOLS = ["generate_dataset", "generate_test_cases", "compare_providers", "run_assertion", "explore_eval_data"]
+        HIDDEN_TOOLS = ["generate_dataset", "generate_test_cases", "compare_providers", "run_assertion", "explore_eval_data", "analyze_agent_path", "install_otel"]
         mcp_tools = [tool for tool in mcp_tools if tool["name"] not in HIDDEN_TOOLS]
 
         # Enrich tools with descriptions
